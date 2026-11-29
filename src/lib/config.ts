@@ -1,9 +1,12 @@
 import { resolve } from "node:path";
 import {
 	type BorderStyle,
+	type CliRenderer,
 	isValidBorderStyle,
 	parseColor,
 	RGBA,
+	type TerminalColors,
+	type ThemeMode,
 } from "@opentui/core";
 import type { BunFile } from "bun";
 import { HOME_DIRECTORY, TRASH_PATH, USER_CONFIG_PATH } from "./consts";
@@ -236,7 +239,33 @@ export const terminalCommand: string[] = parseSetting<string[] | undefined>(
 	splitCommand(Bun.env.TERMINAL ?? "") ?? ["xdg-terminal-exec"];
 
 const COLOR_PATTERN: RegExp =
-	/^#?([0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
+	/^#([0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
+
+const ANSI_NAMES: readonly string[] = [
+	"black",
+	"red",
+	"green",
+	"yellow",
+	"blue",
+	"magenta",
+	"cyan",
+	"white",
+	"bright-black",
+	"bright-red",
+	"bright-green",
+	"bright-yellow",
+	"bright-blue",
+	"bright-magenta",
+	"bright-cyan",
+	"bright-white",
+];
+
+type ColorSpec =
+	| { kind: "rgb"; rgba: RGBA }
+	| { kind: "index"; index: number }
+	| { kind: "default" };
+
+type ColorRole = "fg" | "bg" | "color";
 
 const BLACK: RGBA = RGBA.fromValues(0, 0, 0, 1);
 
@@ -262,29 +291,76 @@ const LIGHT_SYNTAX: Record<SyntaxKey, string> = {
 	type: "#953800",
 };
 
-const defaultTheme: Record<BaseColorKey, string> = {
-	bg: "#0C0C0C",
-	fg: "#fafafa",
-	border: "#d4d4d4",
-	success: "#16a34a",
-	danger: "#dc2626",
-	accent: "#0369a1",
+const ANSI_SYNTAX: Record<SyntaxKey, ColorSpec> = {
+	keyword: { kind: "index", index: 5 },
+	string: { kind: "index", index: 2 },
+	comment: { kind: "index", index: 8 },
+	number: { kind: "index", index: 6 },
+	function: { kind: "index", index: 4 },
+	type: { kind: "index", index: 3 },
 };
 
-function isValidColor(value: unknown): value is string {
-	return (
-		typeof value === "string" &&
-		(value.toLowerCase() === "transparent" || COLOR_PATTERN.test(value))
-	);
+const ANSI_THEME: Record<BaseColorKey, ColorSpec> = {
+	bg: { kind: "default" },
+	fg: { kind: "default" },
+	border: { kind: "default" },
+	success: { kind: "index", index: 2 },
+	danger: { kind: "index", index: 1 },
+	accent: { kind: "index", index: 4 },
+};
+
+function hex(value: string): ColorSpec {
+	return { kind: "rgb", rgba: parseColor(value) };
 }
 
-function parseThemeColor(key: string, value: unknown): RGBA | undefined {
+const HEX_THEME: Record<BaseColorKey, ColorSpec> = {
+	bg: hex("#0C0C0C"),
+	fg: hex("#fafafa"),
+	border: hex("#d4d4d4"),
+	success: hex("#16a34a"),
+	danger: hex("#dc2626"),
+	accent: hex("#0369a1"),
+};
+
+function toColorSpec(value: unknown): ColorSpec | undefined {
+	if (typeof value === "number") {
+		return Number.isInteger(value) && value >= 0 && value <= 255
+			? { kind: "index", index: value }
+			: undefined;
+	}
+
+	if (typeof value !== "string") {
+		return undefined;
+	}
+
+	const name: string = value.toLowerCase();
+
+	if (name === "default") {
+		return { kind: "default" };
+	}
+
+	const index: number = ANSI_NAMES.indexOf(name);
+
+	if (index !== -1) {
+		return { kind: "index", index };
+	}
+
+	if (name === "transparent" || COLOR_PATTERN.test(value)) {
+		return { kind: "rgb", rgba: parseColor(value) };
+	}
+
+	return undefined;
+}
+
+function parseThemeColor(key: string, value: unknown): ColorSpec | undefined {
 	if (value === undefined) {
 		return undefined;
 	}
 
-	if (isValidColor(value)) {
-		return parseColor(value);
+	const spec: ColorSpec | undefined = toColorSpec(value);
+
+	if (spec) {
+		return spec;
 	}
 
 	logError(new Error(`Invalid color for "${key}": ${String(value)}`));
@@ -294,6 +370,10 @@ function parseThemeColor(key: string, value: unknown): RGBA | undefined {
 
 function withAlpha(color: RGBA, alpha: number): RGBA {
 	return RGBA.fromValues(color.r, color.g, color.b, alpha);
+}
+
+function toRgb(color: RGBA): RGBA {
+	return withAlpha(color, color.a);
 }
 
 function isLight(color: RGBA): boolean {
@@ -313,8 +393,8 @@ function parseColorTable<K extends string>(
 	value: unknown,
 	keys: readonly K[],
 	tables: readonly string[] = [],
-): Partial<Record<K, RGBA>> {
-	const colors: Partial<Record<K, RGBA>> = {};
+): Partial<Record<K, ColorSpec>> {
+	const colors: Partial<Record<K, ColorSpec>> = {};
 
 	if (value === undefined) {
 		return colors;
@@ -337,7 +417,10 @@ function parseColorTable<K extends string>(
 			continue;
 		}
 
-		const parsed: RGBA | undefined = parseThemeColor(`${name}.${key}`, color);
+		const parsed: ColorSpec | undefined = parseThemeColor(
+			`${name}.${key}`,
+			color,
+		);
 
 		if (parsed) {
 			colors[key] = parsed;
@@ -347,23 +430,90 @@ function parseColorTable<K extends string>(
 	return colors;
 }
 
-function makeTheme(config: unknown): ThemeType {
-	const colors: Partial<Record<ThemeKey, RGBA>> = parseColorTable(
-		"theme",
-		config,
-		THEME_KEYS,
-		["syntax"],
-	);
-	const overrides: Partial<Record<SyntaxKey, RGBA>> = parseColorTable(
-		"theme.syntax",
-		isTable(config) ? config.syntax : undefined,
-		SYNTAX_KEYS,
-	);
-	const color = (key: BaseColorKey): RGBA =>
-		colors[key] ?? parseColor(defaultTheme[key]);
+const themeSpecs: Partial<Record<ThemeKey, ColorSpec>> = parseColorTable(
+	"theme",
+	userConfig.theme,
+	THEME_KEYS,
+	["syntax"],
+);
 
-	const bg: RGBA = color("bg");
-	const fg: RGBA = color("fg");
+const syntaxSpecs: Partial<Record<SyntaxKey, ColorSpec>> = parseColorTable(
+	"theme.syntax",
+	isTable(userConfig.theme) ? userConfig.theme.syntax : undefined,
+	SYNTAX_KEYS,
+);
+
+const defaultTheme: Record<BaseColorKey, ColorSpec> = Object.values(
+	themeSpecs,
+).some((spec: ColorSpec | undefined): boolean => spec?.kind === "rgb")
+	? HEX_THEME
+	: ANSI_THEME;
+
+function baseSpec(key: BaseColorKey): ColorSpec {
+	return themeSpecs[key] ?? defaultTheme[key];
+}
+
+const ansiSyntax: boolean = baseSpec("bg").kind !== "rgb";
+
+const usedSpecs: ColorSpec[] = [
+	...(Object.keys(defaultTheme) as BaseColorKey[]).map(baseSpec),
+	...(themeSpecs.surface ? [themeSpecs.surface] : []),
+	...SYNTAX_KEYS.flatMap((key: SyntaxKey): ColorSpec[] => {
+		const spec: ColorSpec | undefined =
+			syntaxSpecs[key] ?? (ansiSyntax ? ANSI_SYNTAX[key] : undefined);
+
+		return spec ? [spec] : [];
+	}),
+];
+
+const usesPalette: boolean = usedSpecs.some(
+	(spec: ColorSpec): boolean => spec.kind !== "rgb",
+);
+
+const paletteSize: number = usedSpecs.some(
+	(spec: ColorSpec): boolean => spec.kind === "index" && spec.index >= 16,
+)
+	? 256
+	: 16;
+
+const PALETTE_TIMEOUT: number = 500;
+
+function makeTheme(
+	terminal: TerminalColors | null,
+	mode: ThemeMode | null,
+): ThemeType {
+	const light: boolean = mode === "light";
+	const defaultFg: RGBA = parseColor(
+		terminal?.defaultForeground ?? (light ? "#000000" : "#ffffff"),
+	);
+	const defaultBg: RGBA = parseColor(
+		terminal?.defaultBackground ?? (light ? "#ffffff" : "#000000"),
+	);
+
+	function resolve(spec: ColorSpec, role: ColorRole): RGBA {
+		switch (spec.kind) {
+			case "rgb":
+				return spec.rgba;
+			case "index":
+				return RGBA.fromIndex(
+					spec.index,
+					terminal?.palette[spec.index] ?? undefined,
+				);
+			case "default":
+				if (role === "bg") {
+					return RGBA.defaultBackground(defaultBg);
+				}
+
+				return role === "fg" ? RGBA.defaultForeground(defaultFg) : defaultFg;
+		}
+	}
+
+	function color(key: BaseColorKey, role: ColorRole = "color"): RGBA {
+		return resolve(baseSpec(key), role);
+	}
+
+	const bg: RGBA = color("bg", "bg");
+	const fg: RGBA = color("fg", "fg");
 	const success: RGBA = color("success");
 	const danger: RGBA = color("danger");
 	const accent: RGBA = color("accent");
@@ -372,19 +522,33 @@ function makeTheme(config: unknown): ThemeType {
 	const fallback: RGBA = dark ? BLACK : WHITE;
 	const opaqueBg: RGBA = transparent ? fallback : withAlpha(bg, 1);
 	const palette: Record<SyntaxKey, string> = dark ? DARK_SYNTAX : LIGHT_SYNTAX;
-	const syntax = (key: SyntaxKey): RGBA =>
-		overrides[key] ?? parseColor(palette[key]);
+
+	function syntax(key: SyntaxKey): RGBA {
+		const spec: ColorSpec | undefined = syntaxSpecs[key];
+
+		if (spec) {
+			return resolve(spec, "color");
+		}
+
+		return ansiSyntax
+			? resolve(ANSI_SYNTAX[key], "color")
+			: parseColor(palette[key]);
+	}
 
 	return {
 		bg,
-		surface: colors.surface ?? opaqueBg,
+		surface: themeSpecs.surface
+			? resolve(themeSpecs.surface, "bg")
+			: bg.a === 1
+				? bg
+				: opaqueBg,
 		fg,
 		fg_inverse: opaqueBg,
 		muted: withAlpha(fg, 0.75),
-		border: color("border"),
+		border: color("border", "fg"),
 		hover: withAlpha(fg, 0.25),
 		selected: withAlpha(fg, 0.75),
-		active: fg,
+		active: toRgb(fg),
 		pressed: withAlpha(fg, 0.75),
 		input_bg: withAlpha(fg, 0.25),
 		transparent: TRANSPARENT,
@@ -407,4 +571,40 @@ function makeTheme(config: unknown): ThemeType {
 	};
 }
 
-export const theme: ThemeType = makeTheme(userConfig.theme);
+function queryPalette(renderer: CliRenderer): Promise<TerminalColors | null> {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const timeout: Promise<null> = new Promise(
+		(resolve: (value: null) => void): void => {
+			timer = setTimeout((): void => resolve(null), PALETTE_TIMEOUT);
+		},
+	);
+
+	return Promise.race([
+		renderer.getPalette({ size: paletteSize, timeout: PALETTE_TIMEOUT }),
+		timeout,
+	])
+		.catch((error: unknown): null => {
+			logError(error);
+
+			return null;
+		})
+		.finally((): void => {
+			clearTimeout(timer);
+		});
+}
+
+export let theme: ThemeType;
+
+export async function loadTheme(renderer: CliRenderer): Promise<void> {
+	const terminal: TerminalColors | null = usesPalette
+		? await queryPalette(renderer)
+		: null;
+
+	try {
+		theme = makeTheme(terminal, renderer.themeMode);
+	} catch (error) {
+		logError(error);
+
+		theme = makeTheme(null, renderer.themeMode);
+	}
+}

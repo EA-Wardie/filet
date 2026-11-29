@@ -1,4 +1,5 @@
 import * as core from "@opentui/core";
+import { loadTheme } from "./config";
 import { logError } from "./log";
 
 export let ctx: core.CliRenderer;
@@ -11,10 +12,12 @@ export function makeApp(callback: () => void) {
 				sizePercent: 20,
 			},
 		})
-		.then((context: core.CliRenderer) => {
+		.then(async (context: core.CliRenderer): Promise<void> => {
 			ctx = context;
 
 			// ctx.console.show();
+
+			await loadTheme(context);
 
 			callback();
 		})

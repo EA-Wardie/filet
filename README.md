@@ -94,12 +94,12 @@ border_style = "single"
 terminal = "kitty"
 
 [theme]
-bg = "#0C0C0C"
-fg = "#fafafa"
-border = "#d4d4d4"
-success = "#16a34a"
-danger = "#dc2626"
-accent = "#0369a1"
+bg = "default"
+fg = "default"
+border = "default"
+success = "green"
+danger = "red"
+accent = "blue"
 ```
 
 `terminal` is the command run by `O` and the Open in Terminal menu items, started in the current folder, or in the folder you right clicked. It can include arguments, such as `"kitty --single-instance"`, which are split on spaces. When an argument or the path to the terminal contains spaces, use a list instead, such as `["kitty", "--title", "My Terminal"]`. Without it, or when it's invalid, filet uses `$TERMINAL`, then [`xdg-terminal-exec`](https://gitlab.freedesktop.org/terminal-wg/specifications). If the folder can't be opened, or the terminal can't be started or quits with an error within 2 seconds, the footer says so and the error is logged.
@@ -196,20 +196,35 @@ In the path bar, `Escape` stops editing and shows the current folder again. Prom
 
 ## Theming
 
-Besides the default dark theme, here are a few others to try. Copy one into your `~/.config/filet/config.toml`, replacing the existing `[theme]` section. Or create your own theme.
+By default, filet uses your terminal's own colours: its default text and background colours, and the red, green and blue of its palette. When you change your terminal's colour scheme, filet follows it. Here are a few hex themes to try instead. Copy one into your `~/.config/filet/config.toml`, replacing the existing `[theme]` section. Or create your own theme.
 
 Tip: See the [tailwind](https://tailwindcss.com/docs/colors) color pallet.
 
-Colours are hex values, such as `#fafafa`, `#fff` or `#fafafaff`. An invalid colour falls back to its default. Invalid colours, unknown keys, and a `[theme]` or `[theme.syntax]` that isn't a table are written to the error log.
+A colour can be:
+
+- A hex value starting with `#`, such as `#fafafa`, `#fff` or `#fafafaff`.
+- One of the terminal's 16 ANSI colours by name: `black`, `red`, `green`, `yellow`, `blue`, `magenta`, `cyan` and `white`, or their bright versions, `bright-black` to `bright-white`.
+- A colour from the terminal's 256 colour palette by number, from `0` to `255`, such as `accent = 4`. `0` to `15` are the same 16 ANSI colours.
+- `"default"`, the terminal's own colour. For `bg` and `surface` it's the terminal's background, and for every other key its text colour.
+
+An invalid colour falls back to its default. When a theme sets any key to a hex colour, the keys it leaves out fall back to the Midnight theme's colours instead of the terminal's, so a partial hex theme stays readable. Invalid colours, unknown keys, and a `[theme]` or `[theme.syntax]` that isn't a table are written to the error log.
+
+Hover, selection and marked rows are blends of your colours. To blend terminal colours, filet asks the terminal for them once when it starts, waiting at most half a second. A terminal that doesn't answer in time gets the standard xterm colours for the blends, and white text on black, or black on white when the terminal reports a light theme. Themes made only of hex colours skip the question.
+
+Changing the terminal's colour scheme while filet is open updates the colours drawn straight from the terminal. These colours are copied when filet starts and catch up the next time it starts:
+
+- the blends
+- the text on highlighted rows and buttons
+- `"default"` on any key other than `bg`, `fg`, `surface` and `border`
 
 Besides `bg`, `fg`, `border`, `success` and `danger`, a theme can set:
 
-- `accent`: the highlight for marked entries. Defaults to `#0369a1`.
+- `accent`: the highlight for marked entries. Defaults to `blue`.
 - `surface`: the background of menus, prompts and confirmations. Defaults to `bg`, made fully opaque.
 
-Set `bg = "transparent"` to use your terminal's own background. `surface` then defaults to black when `fg` is light and white when it is dark, so set it to match your terminal. A partly transparent `bg`, such as `#0c0c0c80`, keeps menus and modals opaque in its own colour.
+Set `bg = "transparent"` to use your terminal's own background with hex colours. `surface` then defaults to black when `fg` is light and white when it is dark, so set it to match your terminal. A partly transparent `bg`, such as `#0c0c0c80`, keeps menus and modals opaque in its own colour.
 
-Code previews use a light syntax highlighting palette when `bg` is a light color, and a dark one otherwise. With `bg = "transparent"`, the palette follows `fg` instead: dark when `fg` is light, and light when it is dark. Any of its colours can be overridden:
+Code previews use the terminal's palette when `bg` is a terminal colour: `magenta` keywords, `green` strings, `bright-black` comments, `cyan` numbers, `blue` functions and `yellow` types. When `bg` is a hex colour, they use a light syntax highlighting palette when `bg` is a light color, and a dark one otherwise. With `bg = "transparent"`, the palette follows `fg` instead: dark when `fg` is light, and light when it is dark. Any of its colours can be overridden:
 
 ```toml
 [theme.syntax]
@@ -219,6 +234,20 @@ comment = "#8b949e"
 number = "#79c0ff"
 function = "#d2a8ff"
 type = "#ffa657"
+```
+
+### Midnight
+
+The default theme before 0.4.3.
+
+```toml
+[theme]
+bg = "#0C0C0C"
+fg = "#fafafa"
+border = "#d4d4d4"
+success = "#16a34a"
+danger = "#dc2626"
+accent = "#0369a1"
 ```
 
 ### Ivory
@@ -301,11 +330,11 @@ You can also skip building and download the latest release from the [Releases](.
 
 Extract the archive.
 ```
-tar -xvJf "Release 0.4.2.tar.xz" --one-top-level
+tar -xvJf "Release 0.4.3.tar.xz" --one-top-level
 ```
 cd Into the extracted directory.
 ```
-cd "Release 0.4.2"
+cd "Release 0.4.3"
 ```
 Run the install script.
 ```
