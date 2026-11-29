@@ -10,14 +10,19 @@ interface Options extends core.BoxOptions {
 	onClick: (event: core.MouseEvent) => void;
 }
 
-const BACKGROUND_COLORS: Record<
-	Variant,
-	{ idle: core.RGBA; pressed: core.RGBA }
-> = {
-	default: { idle: theme.active, pressed: theme.pressed },
-	success: { idle: theme.success, pressed: theme.success_pressed },
-	danger: { idle: theme.danger, pressed: theme.danger_pressed },
-};
+function backgroundColors(variant: Variant): {
+	idle: core.RGBA;
+	pressed: core.RGBA;
+} {
+	switch (variant) {
+		case "default":
+			return { idle: theme.active, pressed: theme.pressed };
+		case "success":
+			return { idle: theme.success, pressed: theme.success_pressed };
+		case "danger":
+			return { idle: theme.danger, pressed: theme.danger_pressed };
+	}
+}
 
 export class Button {
 	private _options: Options;
@@ -52,7 +57,7 @@ export class Button {
 	}
 
 	private getBackgroundColor(pressed: boolean = false): core.RGBA {
-		const colors = BACKGROUND_COLORS[this._variant];
+		const colors = backgroundColors(this._variant);
 
 		return pressed ? colors.pressed : colors.idle;
 	}

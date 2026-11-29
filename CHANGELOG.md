@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.4.3 (2026-11-29)
+
+### Added
+
+- Theme colours can be the terminal's own colours. A colour can be one of the 16 ANSI colours by name, such as `blue` or `bright-black`, a palette number from `0` to `255`, or `"default"` for the terminal's own background (`bg` and `surface`) or text colour (every other key). Hex colours work as before.
+
+### Changed
+
+- The default theme uses the terminal's colours: its default background and text colours, `blue` for `accent`, `green` for `success` and `red` for `danger`. Code previews use the terminal's palette too, unless `bg` is a hex colour. The previous default dark theme is in the README as Midnight.
+- When the theme uses terminal colours, filet asks the terminal for its palette once at startup, waiting at most half a second, so hover, selection and marked rows blend the terminal's real colours. A terminal that doesn't answer in time gets the standard xterm colours for the blends. Themes made only of hex colours skip the question.
+- A theme that sets any key to a hex colour fills the keys it leaves out from the Midnight theme, the previous default, instead of from the terminal, so a partial hex theme from an earlier version looks the same as before.
+- Hex colours must start with `#`. Without it, a mistyped colour name such as `"bad"` was read as the hex colour `#bbaadd`. It's now invalid and written to the error log.
+- The README's From a release commands name 0.4.3.
+
+### Internal
+
+- `lib/config.ts` parses theme colours into `ColorSpec`s when it loads. The theme is built by the new `loadTheme()`, which `makeApp` in `lib/context.ts` awaits before building the UI, and `theme` is now assigned there. Palette colours use `RGBA.fromIndex`, and `"default"` uses `RGBA.defaultForeground` and `RGBA.defaultBackground`, with the terminal's answer as their RGB value for blending. `active` is a plain RGB copy of `fg`, since it's drawn as a background. The palette question is cut off after 500ms with `Promise.race`, since OpenTUI's own timeout doesn't cover its OSC support probe or its wait for tmux's version, and asks for all 256 colours when the theme uses a number above 15. If building the theme from the terminal's answer fails, the error is logged and the theme is built without it.
+- `Button` builds its background colours when it's made instead of when its module loads, since the theme doesn't exist yet at that point.
+
 ## 0.4.2
 
 ### Added
